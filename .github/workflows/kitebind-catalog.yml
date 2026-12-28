@@ -1,0 +1,58 @@
+# Builds the catalog Kitebind consoles read: the `catalog` branch holds meta.json (every blueprints/<id>/meta.json in one
+# file) and blueprints/, served as https://raw.githubusercontent.com/Kitebind/templates/catalog/.
+# Every day it also pulls in new templates from Dokploy/templates, the catalog this repository is forked from.
+name: Catalog
+
+on:
+  push:
+    branches: [canary]
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull in new templates from Dokploy/templates
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=canary \
+            || echo "::warning::Could not merge Dokploy/templates into canary (a conflict, or upstream changed a workflow). Sync the fork by hand."
+
+      - uses: actions/checkout@v4
+        with:
+          ref: canary
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build meta.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/catalog"
+          node build-scripts/generate-meta.js --output "$RUNNER_TEMP/catalog/meta.json"
+          cp -r blueprints "$RUNNER_TEMP/catalog/"
+          echo "templates: $(node -e "console.log(require('$RUNNER_TEMP/catalog/meta.json').length)")"
+
+      - name: Publish the catalog branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/catalog"
+          git init -q -b catalog
+          git add -A
+          git -c user.name="kitebind[bot]" -c user.email="374609958+kitebind[bot]@users.noreply.github.com" \
+            commit -q -m "Catalog built from canary at ${GITHUB_SHA::7}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" push -q --force "https://github.com/$GITHUB_REPOSITORY.git" catalog
