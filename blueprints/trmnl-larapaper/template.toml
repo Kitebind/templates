@@ -1,0 +1,17 @@
+[variables]
+main_domain = "${domain}"
+app_key = "${base64:32}"
+
+[config]
+mounts = []
+
+[[config.domains]]
+serviceName = "trmnl-larapaper"
+port = 8080
+host = "${main_domain}"
+
+[config.env]
+APP_URL = "${main_domain}"
+APP_KEY = "base64:${app_key}"
+PHP_OPCACHE_ENABLE = "1"
+FORCE_HTTPS = "0"
